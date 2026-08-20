@@ -1,0 +1,131 @@
+import pytest
+import os
+import sys
+import tempfile
+from unittest.mock import patch, AsyncMock
+
+# Ensure backend root is on sys.path
+backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
+
+# Set temporary database path for tests
+temp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+os.environ["DATABASE_PATH"] = temp_db.name
+os.environ["OPENROUTER_API_KEY"] = ""  # Test with mock mode
+
+from fastapi.testclient import TestClient
+from app.main import app
+from app.services.chunker import chunk_text, count_tokens
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_chunker_basic():
+    text = "This is a simple short note about Python and AI."
+    chunks = chunk_text(text, chunk_size=100, chunk_overlap=20)
+    assert len(chunks) == 1
+    assert chunks[0]["chunk_index"] == 0
+    assert "Python" in chunks[0]["content"]
+
+
+def test_chunker_long_text():
+    paragraph = "Machine learning enables systems to automatically learn from data. " * 30
+    chunks = chunk_text(paragraph, chunk_size=50, chunk_overlap=10)
+    assert len(chunks) > 1
+    for i, c in enumerate(chunks):
+        assert c["chunk_index"] == i
+        assert len(c["content"]) > 0
+
+
+def test_chunker_empty():
+    assert chunk_text("") == []
+    assert chunk_text("   ") == []
+
+
+def test_health_endpoint(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert "items_count" in data
+    assert "chunks_count" in data
+
+
+def test_ingest_note_validation_error(client):
+    res = client.post("/ingest", json={"source_type": "note", "content": ""})
+    assert res.status_code == 422
+
+
+def test_ingest_url_validation_error(client):
+    res = client.post("/ingest", json={"source_type": "url", "url": "not-a-valid-url"})
+    assert res.status_code == 422
+
+
+def test_ingest_and_query_flow(client):
+    # 1. Ingest Note
+    payload = {
+        "source_type": "note",
+        "title": "Quantum Computing Notes",
+        "content": "Quantum computers use qubits which can exist in superpositions. Unlike classical bits that are either 0 or 1, qubits represent complex probability amplitudes.",
+    }
+    res = client.post("/ingest", json=payload)
+    assert res.status_code == 201
+    data = res.json()
+    assert data["title"] == "Quantum Computing Notes"
+    assert data["chunks_created"] >= 1
+    item_id = data["id"]
+
+    # 2. List items
+    res = client.get("/items")
+    assert res.status_code == 200
+    items_data = res.json()
+    assert items_data["total"] >= 1
+    assert any(it["id"] == item_id for it in items_data["items"])
+
+    # 3. Query Standard
+    query_payload = {
+        "question": "What is superposition in quantum computing?",
+        "top_k": 3,
+    }
+    res = client.post("/query", json=query_payload)
+    assert res.status_code == 200
+    q_data = res.json()
+    assert len(q_data["citations"]) > 0
+    assert q_data["citations"][0]["item_title"] == "Quantum Computing Notes"
+    assert "answer" in q_data
+    assert "execution_time_ms" in q_data
+
+    # 4. Query SSE Stream
+    res_stream = client.post("/query/stream", json=query_payload)
+    assert res_stream.status_code == 200
+    assert "text/event-stream" in res_stream.headers["content-type"]
+    stream_content = res_stream.text
+    assert "data: " in stream_content
+    assert "citations" in stream_content
+
+    # 5. Mock Scrape URL Ingest
+    with patch("app.api.endpoints.scrape_url", new_callable=AsyncMock) as mock_scrape:
+        mock_scrape.return_value = (
+            "FastAPI Documentation",
+            "FastAPI is a modern, fast (high-performance), web framework for building APIs with Python 3.8+ based on standard Python type hints.",
+        )
+        url_payload = {
+            "source_type": "url",
+            "url": "https://fastapi.tiangolo.com/",
+        }
+        res_url = client.post("/ingest", json=url_payload)
+        assert res_url.status_code == 201
+        url_data = res_url.json()
+        assert url_data["title"] == "FastAPI Documentation"
+        url_item_id = url_data["id"]
+
+    # 6. Delete items
+    del_res = client.delete(f"/items/{item_id}")
+    assert del_res.status_code == 200
+    del_res2 = client.delete(f"/items/{url_item_id}")
+    assert del_res2.status_code == 200
