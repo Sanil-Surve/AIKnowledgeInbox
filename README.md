@@ -11,12 +11,11 @@
   - Ingest web URLs with server-side scraping (HTML boilerplate stripping, metadata extraction, readability filtering).
 - **Intentional Chunking & Embeddings**:
   - Token-aware sliding window chunking with sentence/paragraph boundary awareness.
-  - Seamless vectorization via OpenRouter embeddings (e.g., `openai/text-embedding-3-small` or `nvidia/llama-3.2-nv-embedqa-1b-v2`).
+  - Seamless vectorization via OpenRouter embeddings (e.g., `openai/text-embedding-3-small` or `liquid/lfm-2.5-2.6b:free`).
 - **Zero-Infra Vector Storage**:
   - SQLite with binary serialized float32 embedding blobs and SIMD-accelerated NumPy cosine similarity search.
 - **RAG & Grounded Q&A**:
   - Semantic retrieval of top-K chunks with configurable similarity threshold.
-  - LLM synthesis via OpenRouter chat models (e.g., `meta-llama/llama-3.3-70b-instruct:free`, `google/gemini-2.0-flash-lite-001`, or `openai/gpt-4o-mini`).
   - Strict grounding prompt with interactive cited source snippets and match percentages.
 - **Modern Clean Frontend**:
   - React 18 + Vite + TypeScript + Tailwind CSS + Lucide Icons.
