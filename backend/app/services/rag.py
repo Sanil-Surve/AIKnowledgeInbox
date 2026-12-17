@@ -1,5 +1,5 @@
-import time
-import json
+import asyncio
+import re
 from typing import List, Tuple, AsyncGenerator
 from openai import AsyncOpenAI
 from loguru import logger
@@ -15,6 +15,16 @@ Rules:
 2. If the provided context does not contain enough information to answer the question, clearly state: "I could not find sufficient information in your saved notes and articles to answer this question."
 3. Keep the answer structured, concise, and direct. Format with clean markdown using double newlines between distinct sections, paragraphs, and list items for clear vertical spacing.
 """
+
+
+async def _pace_text_chunks(text: str, delay_ms: int) -> AsyncGenerator[str, None]:
+    """Splits text into word-preserving chunks and paces emissions for visible streaming."""
+    pieces = re.findall(r"\s*\S+|\s+", text)
+    delay_seconds = max(delay_ms, 0) / 1000.0
+    for piece in pieces:
+        yield piece
+        if delay_seconds > 0:
+            await asyncio.sleep(delay_seconds)
 
 
 class RAGService:
@@ -88,7 +98,7 @@ class RAGService:
                     {"role": "user", "content": user_message},
                 ],
                 temperature=0.2,
-                max_tokens=800,
+                max_tokens=2048,
             )
             answer = response.choices[0].message.content or ""
             return answer.strip(), self.model
@@ -114,11 +124,8 @@ class RAGService:
                 f"> {top_source.snippet[:300]}...\n\n"
                 f"*Retrieved {len(citations)} relevant chunk(s) from your inbox.*"
             )
-            # Simulate streaming words
-            for word in demo_text.split(" "):
-                yield word + " "
-                import asyncio
-                await asyncio.sleep(0.03)
+            async for piece in _pace_text_chunks(demo_text, settings.STREAM_DELAY_MS):
+                yield piece
             return
 
         client = self._get_client()
@@ -141,14 +148,19 @@ class RAGService:
                     {"role": "user", "content": user_message},
                 ],
                 temperature=0.2,
-                max_tokens=800,
+                max_tokens=2048,
                 stream=True,
             )
+            emitted_any = False
             async for chunk in stream:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta.content or ""
                     if delta:
-                        yield delta
+                        async for piece in _pace_text_chunks(delta, settings.STREAM_DELAY_MS):
+                            emitted_any = True
+                            yield piece
+            if not emitted_any:
+                yield "Unable to generate an answer from the model for this query. Please try again."
         except Exception as e:
             logger.error(f"OpenRouter stream error: {str(e)}")
             yield f"\n\n[Error generating response: {str(e)}]"

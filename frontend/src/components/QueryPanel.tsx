@@ -139,10 +139,10 @@ export const QueryPanel: React.FC<QueryPanelProps> = ({ hasItems }) => {
 
       {/* Answer Area */}
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto space-y-4 pr-1">
-        {loading && !currentResult?.answer && (
+        {(loading || isStreaming) && !currentResult?.answer && (
           <div className="p-8 border border-slate-200 dark:border-white/10 rounded-2xl flex flex-col items-center justify-center text-center space-y-2 bg-white/60 dark:bg-slate-900/40">
             <Loader2 className="w-6 h-6 animate-spin text-sky-500" />
-            <p className="text-xs text-slate-800 dark:text-slate-400 font-semibold">Searching knowledge vectors & connecting stream...</p>
+            <p className="text-xs text-slate-800 dark:text-slate-400 font-semibold">Searching knowledge vectors & generating answer...</p>
           </div>
         )}
 
@@ -218,6 +218,14 @@ export const QueryPanel: React.FC<QueryPanelProps> = ({ hasItems }) => {
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {!loading && !isStreaming && currentResult && !currentResult.answer && !error && (
+          <div className="text-center py-8 px-4 border border-dashed border-slate-300 dark:border-white/10 rounded-2xl">
+            <p className="text-xs text-slate-700 dark:text-slate-400 font-semibold">
+              No answer content was returned for this query. Please try again.
+            </p>
           </div>
         )}
 
