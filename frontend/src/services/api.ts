@@ -1,6 +1,6 @@
 import type { SavedItem, QueryResponse, IngestResponse, HealthResponse, Citation } from '../types';
 
-const API_BASE = '/api';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 
 class ApiService {
   private async request<T>(endpoint: string, options?: RequestInit): Promise<T> {
@@ -33,7 +33,7 @@ class ApiService {
       return await response.json();
     } catch (err: any) {
       if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        throw new Error('Unable to connect to backend server. Make sure FastAPI is running on port 8000.');
+        throw new Error('Unable to connect to backend server. Please check that the backend API is running and reachable.');
       }
       throw err;
     }
