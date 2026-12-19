@@ -1,18 +1,78 @@
-import type { SavedItem, QueryResponse, IngestResponse, HealthResponse, Citation } from '../types';
+import type {
+  SavedItem,
+  QueryResponse,
+  IngestResponse,
+  HealthResponse,
+  Citation,
+  AdminLoginResponse,
+  AdminMeResponse,
+} from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+const ADMIN_TOKEN_KEY = 'aki_admin_token';
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 class ApiService {
-  private async request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  getAdminToken(): string | null {
+    try {
+      return localStorage.getItem(ADMIN_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  setAdminToken(token: string | null): void {
+    try {
+      if (token) {
+        localStorage.setItem(ADMIN_TOKEN_KEY, token);
+      } else {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }
+
+  adminLogout(): void {
+    this.setAdminToken(null);
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options?: RequestInit,
+    requireAuth: boolean = false
+  ): Promise<T> {
     const url = `${API_BASE}${endpoint}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+
+    if (options?.headers) {
+      const extra = options.headers as Record<string, string>;
+      Object.assign(headers, extra);
+    }
+
+    if (requireAuth) {
+      const token = this.getAdminToken();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    }
+
     try {
       const response = await fetch(url, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          ...options?.headers,
-        },
         ...options,
+        headers,
       });
 
       if (!response.ok) {
@@ -20,22 +80,32 @@ class ApiService {
         try {
           const errorJson = await response.json();
           if (errorJson.detail) {
-            errorDetail = typeof errorJson.detail === 'string' 
-              ? errorJson.detail 
-              : JSON.stringify(errorJson.detail);
+            errorDetail =
+              typeof errorJson.detail === 'string'
+                ? errorJson.detail
+                : JSON.stringify(errorJson.detail);
           }
         } catch {
           // Response was not JSON
         }
-        throw new Error(errorDetail);
+        if (response.status === 401 && requireAuth) {
+          this.setAdminToken(null);
+        }
+        throw new ApiError(errorDetail, response.status);
       }
 
       return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        throw new Error('Unable to connect to backend server. Please check that the backend API is running and reachable.');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        throw err;
       }
-      throw err;
+      if (err instanceof TypeError && err.message.includes('fetch')) {
+        throw new ApiError(
+          'Unable to connect to backend server. Please check that the backend API is running and reachable.',
+          0
+        );
+      }
+      throw err instanceof Error ? err : new Error('Unexpected request error');
     }
   }
 
@@ -43,36 +113,61 @@ class ApiService {
     return this.request<HealthResponse>('/health');
   }
 
+  async adminLogin(username: string, password: string): Promise<AdminLoginResponse> {
+    const res = await this.request<AdminLoginResponse>('/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    this.setAdminToken(res.access_token);
+    return res;
+  }
+
+  async getAdminMe(): Promise<AdminMeResponse> {
+    return this.request<AdminMeResponse>('/admin/me', undefined, true);
+  }
+
   async getItems(): Promise<{ items: SavedItem[]; total: number }> {
-    return this.request<{ items: SavedItem[]; total: number }>('/items');
+    return this.request<{ items: SavedItem[]; total: number }>('/items', undefined, true);
   }
 
   async ingestNote(content: string, title?: string): Promise<IngestResponse> {
-    return this.request<IngestResponse>('/ingest', {
-      method: 'POST',
-      body: JSON.stringify({
-        source_type: 'note',
-        content,
-        title: title?.trim() || undefined,
-      }),
-    });
+    return this.request<IngestResponse>(
+      '/ingest',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          source_type: 'note',
+          content,
+          title: title?.trim() || undefined,
+        }),
+      },
+      true
+    );
   }
 
   async ingestUrl(url: string, title?: string): Promise<IngestResponse> {
-    return this.request<IngestResponse>('/ingest', {
-      method: 'POST',
-      body: JSON.stringify({
-        source_type: 'url',
-        url,
-        title: title?.trim() || undefined,
-      }),
-    });
+    return this.request<IngestResponse>(
+      '/ingest',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          source_type: 'url',
+          url,
+          title: title?.trim() || undefined,
+        }),
+      },
+      true
+    );
   }
 
   async deleteItem(id: string): Promise<{ id: string; message: string }> {
-    return this.request<{ id: string; message: string }>(`/items/${id}`, {
-      method: 'DELETE',
-    });
+    return this.request<{ id: string; message: string }>(
+      `/items/${id}`,
+      {
+        method: 'DELETE',
+      },
+      true
+    );
   }
 
   async queryKnowledge(
@@ -121,11 +216,14 @@ class ApiService {
         try {
           const errorJson = await response.json();
           if (errorJson.detail) {
-            errorDetail = typeof errorJson.detail === 'string' 
-              ? errorJson.detail 
-              : JSON.stringify(errorJson.detail);
+            errorDetail =
+              typeof errorJson.detail === 'string'
+                ? errorJson.detail
+                : JSON.stringify(errorJson.detail);
           }
-        } catch {}
+        } catch {
+          // Non-JSON response
+        }
         callbacks.onError(errorDetail);
         return;
       }
@@ -167,8 +265,8 @@ class ApiService {
           }
         }
       }
-    } catch (err: any) {
-      callbacks.onError(err.message || 'Stream connection error');
+    } catch (err: unknown) {
+      callbacks.onError(err instanceof Error ? err.message : 'Stream connection error');
     }
   }
 }

@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     CORS_ORIGINS: Union[List[str], str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     CORS_ORIGIN_REGEX: str = r"https://.*\.vercel\.app"
 
+    # Admin Authentication
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "KnowledgeAdmin@2026"
+    ADMIN_AUTH_SECRET: str = ""
+    ADMIN_TOKEN_TTL_HOURS: int = 24
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:

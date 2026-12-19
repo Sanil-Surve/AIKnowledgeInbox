@@ -47,3 +47,26 @@ export interface HealthResponse {
   openrouter_configured: boolean;
   error?: string;
 }
+
+export interface AdminLoginResponse {
+  access_token: string;
+  token_type: string;
+  username: string;
+  expires_in: number;
+}
+
+export interface AdminMeResponse {
+  username: string;
+  authenticated: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  citations?: Citation[];
+  model_used?: string;
+  execution_time_ms?: number;
+  isStreaming?: boolean;
+  error?: string;
+}

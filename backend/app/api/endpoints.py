@@ -8,6 +8,7 @@ import aiosqlite
 from loguru import logger
 
 from app.db.database import get_db
+from app.schemas.auth import AdminLoginRequest, AdminLoginResponse, AdminMeResponse
 from app.schemas.ingest import IngestRequest, IngestResponse
 from app.schemas.item import ItemResponse, ItemListResponse, DeleteResponse
 from app.schemas.query import QueryRequest, QueryResponse
@@ -16,9 +17,42 @@ from app.services.chunker import chunk_text
 from app.services.embeddings import embedding_service
 from app.services.vector_store import vector_store
 from app.services.rag import rag_service
+from app.core.auth import create_admin_token, require_admin, verify_admin_credentials
 from app.core.config import settings
 
 router = APIRouter()
+
+
+@router.post(
+    "/admin/login",
+    response_model=AdminLoginResponse,
+    summary="Authenticate admin user and return bearer token",
+)
+async def admin_login(payload: AdminLoginRequest):
+    if not verify_admin_credentials(payload.username.strip(), payload.password):
+        logger.warning(f"Failed admin login attempt for username='{payload.username}'")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid admin username or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token, expires_in = create_admin_token(settings.ADMIN_USERNAME)
+    logger.info(f"Admin login succeeded for '{settings.ADMIN_USERNAME}'")
+    return AdminLoginResponse(
+        access_token=token,
+        username=settings.ADMIN_USERNAME,
+        expires_in=expires_in,
+    )
+
+
+@router.get(
+    "/admin/me",
+    response_model=AdminMeResponse,
+    summary="Verify current admin session token",
+)
+async def admin_me(admin_user: str = Depends(require_admin)):
+    return AdminMeResponse(username=admin_user, authenticated=True)
 
 
 @router.post(
@@ -30,6 +64,7 @@ router = APIRouter()
 async def ingest_content(
     payload: IngestRequest,
     db: aiosqlite.Connection = Depends(get_db),
+    _admin_user: str = Depends(require_admin),
 ):
     start_time = time.perf_counter()
     logger.info(f"Received ingest request: source_type={payload.source_type}")
@@ -135,7 +170,10 @@ async def ingest_content(
     response_model=ItemListResponse,
     summary="List all saved items",
 )
-async def list_items(db: aiosqlite.Connection = Depends(get_db)):
+async def list_items(
+    db: aiosqlite.Connection = Depends(get_db),
+    _admin_user: str = Depends(require_admin),
+):
     cursor = await db.execute(
         """
         SELECT id, source_type, title, url, raw_content, chunk_count, created_at
@@ -164,7 +202,11 @@ async def list_items(db: aiosqlite.Connection = Depends(get_db)):
     response_model=DeleteResponse,
     summary="Delete a saved item and its chunks",
 )
-async def delete_item(item_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_item(
+    item_id: str,
+    db: aiosqlite.Connection = Depends(get_db),
+    _admin_user: str = Depends(require_admin),
+):
     cursor = await db.execute("SELECT id FROM items WHERE id = ?", (item_id,))
     row = await cursor.fetchone()
     if not row:
