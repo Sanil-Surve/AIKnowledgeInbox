@@ -41,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-900 dark:text-white tracking-tight text-sm sm:text-[15px]">
-              AI Knowledge Inbox
+              ThinkVault
             </span>
             {currentRoute === 'admin' && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
@@ -66,11 +66,10 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/[0.08]"
           >
             <span
-              className={`w-2 h-2 rounded-full ${
-                isHealthy
+              className={`w-2 h-2 rounded-full ${isHealthy
                   ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.55)]'
                   : 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.55)]'
-              }`}
+                }`}
             />
             <span className="hidden sm:inline font-medium text-slate-700 dark:text-slate-300">
               {isHealthy ? 'Online' : 'Offline'}
