@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
 from app.services.chunker import chunk_text, count_tokens
+from app.services.scraper import extract_content_from_html
 
 
 @pytest.fixture(scope="module")
@@ -60,6 +61,51 @@ def test_chunker_long_text():
 def test_chunker_empty():
     assert chunk_text("") == []
     assert chunk_text("   ") == []
+
+
+def test_scraper_multi_section_landing_page():
+    html = """
+    <html>
+      <head><title>Acme Cloud Solutions</title></head>
+      <body>
+        <nav><a href="/">Home</a><a href="/pricing">Pricing</a></nav>
+        <section>
+          <h1>Enterprise Cloud &amp; Software Engineering</h1>
+          <p>We build scalable APIs, Kubernetes clusters, and managed cloud platforms for growing teams.</p>
+          <h2>Core Services</h2>
+          <ul>
+            <li>Custom Python and FastAPI backend engineering</li>
+            <li>Dedicated VPS and container hosting with automated backups</li>
+            <li>24/7 infrastructure monitoring and security hardening</li>
+          </ul>
+          <h2>Customer Testimonial</h2>
+          <p>Working with Acme Cloud Solutions made our migration smooth, reliable, and fast from day one to launch!</p>
+        </section>
+        <footer>Copyright 2026 Acme Cloud</footer>
+      </body>
+    </html>
+    """
+    title, text = extract_content_from_html(html, url="https://example.com")
+    assert title == "Acme Cloud Solutions"
+    assert "Enterprise Cloud & Software Engineering" in text
+    assert "Custom Python and FastAPI backend engineering" in text
+    assert "Dedicated VPS and container hosting" in text
+    assert "Copyright 2026 Acme Cloud" not in text
+
+
+def test_scraper_div_heavy_fallback():
+    long_div_content = " ".join(["Scalable vector search and retrieval pipeline details."] * 10)
+    html = f"""
+    <html>
+      <head><title>Div Layout Page</title></head>
+      <body>
+        <div class="hero"><span>{long_div_content}</span></div>
+      </body>
+    </html>
+    """
+    title, text = extract_content_from_html(html, url="https://example.com/divs")
+    assert title == "Div Layout Page"
+    assert "Scalable vector search and retrieval pipeline details." in text
 
 
 def test_health_endpoint(client):
